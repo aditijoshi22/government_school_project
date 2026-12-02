@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import schoolConfig from '@shared/school.config';
 import { SECTIONS_CONFIG, getSectionSchoolName } from '@shared/sections.config';
-import { MapPin, Phone, Mail, Award, ExternalLink, Heart } from 'lucide-react';
+import { MapPin, Phone, Mail, Award, ExternalLink } from 'lucide-react';
 
 export default function Footer() {
   const { t, i18n } = useTranslation();
@@ -108,16 +108,10 @@ export default function Footer() {
 
       </div>
 
-      {/* Sponsorship Banner & Footer Credits */}
+      {/* Footer Credits */}
       <div className="max-w-7xl mx-auto px-4 pt-6 border-t border-slate-900 flex flex-col md:flex-row items-center justify-between text-xs text-slate-500 gap-4">
         <div>
           {t('footer.copyright', `© ${schoolConfig.sponsorship.year} ${schoolConfig.projectName}. All rights reserved.`)}
-        </div>
-
-        {/* Sponsored By Footer Highlight */}
-        <div className="bg-slate-900 border border-slate-800 rounded-full px-4 py-1.5 flex items-center gap-2 text-slate-300">
-          <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
-          <span>{schoolConfig.sponsorship.text}</span>
         </div>
 
         <div className="flex items-center gap-4">

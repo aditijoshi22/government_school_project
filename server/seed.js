@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import db, { initDatabase } from './db.js';
 import { SECTIONS_CONFIG } from '../shared/sections.config.js';
 import { GALLERY_SECTIONS } from '../shared/gallery.config.js';
+import { GOVERNMENT_NOTICES } from './data/governmentNotices.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -49,14 +50,7 @@ const usersData = [
   { username: 'admin', email: 'admin@mahaschool.gov.in', pass: adminPass, role: 'super_admin', section: null },
   { username: 'admin_primary', email: 'primary@mahaschool.gov.in', pass: adminPass, role: 'section_admin', section: 'primary' },
   { username: 'admin_secondary', email: 'secondary@mahaschool.gov.in', pass: adminPass, role: 'section_admin', section: 'secondary' },
-  { username: 'admin_highschool', email: 'highschool@mahaschool.gov.in', pass: adminPass, role: 'section_admin', section: 'high-school' },
-  { username: 'teacher_sunita', email: 'sunita.patil@mahaschool.gov.in', pass: teacherPass, role: 'teacher', section: 'primary' },
-  { username: 'teacher_gajanan', email: 'gajanan.kulkarni@mahaschool.gov.in', pass: teacherPass, role: 'teacher', section: 'secondary' },
-  { username: 'teacher_anil', email: 'anil.shinde@mahaschool.gov.in', pass: teacherPass, role: 'teacher', section: 'high-school' },
-  { username: 'student_aarav', email: 'aarav.sharma@parent.com', pass: studentPass, role: 'student_parent', section: 'primary' },
-  { username: 'student_ananya', email: 'ananya.deshmukh@parent.com', pass: studentPass, role: 'student_parent', section: 'secondary' },
-  { username: 'student_rohit', email: 'rohit.patil@student.com', pass: studentPass, role: 'student_parent', section: 'high-school' },
-  { username: 'teacher_unassigned', email: 'unassigned@mahaschool.gov.in', pass: teacherPass, role: 'teacher', section: 'primary' }
+  { username: 'admin_highschool', email: 'highschool@mahaschool.gov.in', pass: adminPass, role: 'section_admin', section: 'high-school' }
 ];
 
 usersData.forEach(u => {
@@ -126,40 +120,7 @@ const insertTeacher = db.prepare(`
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `);
 
-const teachersList = [
-  {
-    userId: 5, empId: 'EMP-001', name: 'Smt. Sunita R. Patil',
-    desigEn: 'Primary Assistant Teacher', desigMr: 'प्राथमिक उपशिक्षिका', desigHi: 'प्राथमिक सहायक शिक्षिका',
-    qualEn: 'B.A., D.T.Ed.', qualMr: 'बी.ए., डी.टी.एड.', qualHi: 'बी.ए., डी.टी.एड.',
-    phone: '+91 98221 11223', email: 'sunita.patil@mahaschool.gov.in',
-    deptEn: 'Languages & Foundational Art', deptMr: 'भाषा व कला विभाग', deptHi: 'भाषा एवं कला विभाग',
-    sec: 'primary'
-  },
-  {
-    userId: 6, empId: 'EMP-002', name: 'Shri. Gajanan V. Kulkarni',
-    desigEn: 'Senior Secondary Teacher & Scholarship Guide', desigMr: 'माध्यमिक पदवीधर शिक्षक व शिष्यवृत्ती मार्गदर्शक', desigHi: 'वरिष्ठ माध्यमिक शिक्षक एवं छात्रवृत्ति मार्गदर्शक',
-    qualEn: 'M.Sc. (Maths), B.Ed.', qualMr: 'एम.एस्सी. (गणित), बी.एड.', qualHi: 'एम.एससी. (गणित), बी.एड.',
-    phone: '+91 94234 55667', email: 'gajanan.kulkarni@mahaschool.gov.in',
-    deptEn: 'Mathematics & Science', deptMr: 'गणित व विज्ञान विभाग', deptHi: 'गणित एवं विज्ञान विभाग',
-    sec: 'secondary'
-  },
-  {
-    userId: 7, empId: 'EMP-003', name: 'Dr. Anil K. Shinde',
-    desigEn: 'Vice Principal & Junior College Lecturer', desigMr: 'उपमुख्याध्यापक व कनिष्ठ महाविद्यालय प्राध्यापक', desigHi: 'उप-प्रधानाचार्य एवं कनिष्ठ महाविद्यालय प्रवक्ता',
-    qualEn: 'Ph.D. (Physics), M.Ed.', qualMr: 'पीएच.डी. (भौतिकशास्त्र), एम.एड.', qualHi: 'पीएच.डी. (भौतिक विज्ञान), एम.एड.',
-    phone: '+91 97654 33221', email: 'anil.shinde@mahaschool.gov.in',
-    deptEn: 'Physics & Higher Secondary Science', deptMr: 'भौतिकशास्त्र विभाग', deptHi: 'भौतिक विज्ञान संकाय',
-    sec: 'high-school'
-  },
-  {
-    userId: 11, empId: 'EMP-004', name: 'Shri. Ramesh V. Jadhav',
-    desigEn: 'Assistant Teacher (Unassigned)', desigMr: 'सहायक शिक्षक (वर्ग वाटप प्रलंबित)', desigHi: 'सहायक शिक्षक (कक्षा आवंटन लंबित)',
-    qualEn: 'B.A., B.Ed.', qualMr: 'बी.ए., बी.एड.', qualHi: 'बी.ए., बी.एड.',
-    phone: '+91 94234 99999', email: 'unassigned@mahaschool.gov.in',
-    deptEn: 'Social Studies', deptMr: 'सामाजिक शास्त्रे विभाग', deptHi: 'सामाजिक विज्ञान संकाय',
-    sec: 'primary'
-  }
-];
+const teachersList = [];
 
 teachersList.forEach(t => {
   insertTeacher.run(
@@ -173,27 +134,13 @@ teachersList.forEach(t => {
   );
 });
 
-const insertAssignment = db.prepare(`
-  INSERT INTO teacher_assignments (teacher_id, section_id, class_number, division_name, subject_id)
-  VALUES (?, ?, ?, ?, ?)
-`);
-insertAssignment.run(1, 'primary', 3, 'A', 'sub-1-marathi');
-insertAssignment.run(1, 'primary', 3, 'A', 'sub-1-math');
-insertAssignment.run(2, 'secondary', 8, 'A', 'sub-p-math');
-insertAssignment.run(2, 'secondary', 8, 'A', 'sub-p-science');
-insertAssignment.run(3, 'high-school', 12, 'A', 'sub-h-phy');
-
-// 6. Seed Students
+// 6. Seed Students (Start clean - students are added by admin & teachers)
 const insertStudent = db.prepare(`
   INSERT INTO students (user_id, gr_number, roll_number, first_name, last_name, gender, dob, section_id, class_number, division_name, stream, father_name, mother_name, phone, address, photo)
   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `);
 
-const studentsList = [
-  { userId: 8, gr: 'GR-2024-001', roll: 1, fn: 'Aarav', ln: 'Sharma', gender: 'Male', dob: '2017-05-15', sec: 'primary', classNum: 3, div: 'A', stream: 'none', father: 'Ramesh Sharma', mother: 'Priya Sharma', phone: '+91 98901 23456', addr: 'Near Maruti Temple, Wadgaon' },
-  { userId: 9, gr: 'GR-2021-045', roll: 12, fn: 'Ananya', ln: 'Deshmukh', gender: 'Female', dob: '2012-08-20', sec: 'secondary', classNum: 8, div: 'A', stream: 'none', father: 'Vijay Deshmukh', mother: 'Sunita Deshmukh', phone: '+91 98902 34567', addr: 'Station Road, Digras' },
-  { userId: 10, gr: 'GR-2019-102', roll: 25, fn: 'Rohit', ln: 'Patil', gender: 'Male', dob: '2008-01-10', sec: 'high-school', classNum: 12, div: 'A', stream: 'science', father: 'Kashinath Patil', mother: 'Kavitabai Patil', phone: '+91 98903 45678', addr: 'Main Bazar Road, Wadgaon' }
-];
+const studentsList = [];
 
 studentsList.forEach(s => {
   insertStudent.run(
@@ -202,79 +149,34 @@ studentsList.forEach(s => {
   );
 });
 
-console.log('✅ Seeded Students & Teachers');
+console.log('✅ Teachers & Students table initialized clean (no dummy records)');
 
 // 7. Seed Notices
 const insertNotice = db.prepare(`
-  INSERT INTO notices (title, content, title_en, title_mr, title_hi, content_en, content_mr, content_hi, category, attachment_url, section_id, class_number, is_important)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  INSERT INTO notices (title, content, title_en, title_mr, title_hi, content_en, content_mr, content_hi, category, attachment_url, section_id, class_number, is_important, created_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `);
 
-insertNotice.run(
-  'Parent-Teacher Meeting for Primary Section',
-  'The first term PTM for Class 1 to 4 will be held on Saturday at 10:00 AM in the school hall. Parents are requested to join to discuss progress reports.',
-  'Parent-Teacher Meeting for Primary Section',
-  'प्राथमिक विभागासाठी पालक-शिक्षक सभा',
-  'प्राथमिक विभाग हेतु अभिभावक-शिक्षक बैठक',
-  'The first term PTM for Class 1 to 4 will be held on Saturday at 10:00 AM in the school hall. Parents are requested to join to discuss progress reports.',
-  'इयत्ता १ ली ते ४ थी साठी प्रथम सत्राची पालक-शिक्षक सभा शनिवारी सकाळी १०:०० वाजता शाळा सभागृहात आयोजित केली आहे. पालकांनी उपस्थित राहावे.',
-  'कक्षा 1 से 4 हेतु प्रथम सत्र की अभिभावक-शिक्षक बैठक शनिवार को प्रातः 10:00 बजे विद्यालय सभागार में आयोजित की जाएगी। सभी अभिभावक उपस्थित रहें।',
-  'meeting',
-  null,
-  'primary',
-  null,
-  1
-);
+GOVERNMENT_NOTICES.forEach(n => {
+  insertNotice.run(
+    n.title_en,
+    n.content_en,
+    n.title_en,
+    n.title_mr,
+    n.title_hi,
+    n.content_en,
+    n.content_mr,
+    n.content_hi,
+    n.category,
+    n.attachment_url,
+    n.section_id,
+    n.class_number,
+    n.is_important,
+    n.created_at
+  );
+});
 
-insertNotice.run(
-  'Class 5 & 8 State Scholarship Examination Form Submission',
-  'Forms for the Maharashtra State Pre-Upper Primary (Class 5) and Pre-Secondary (Class 8) Scholarship Exams are now open. Last date for registration is 15th October.',
-  'Class 5 & 8 State Scholarship Examination Form Submission',
-  'इयत्ता ५ वी व ८ वी पूर्व उच्च प्राथमिक व पूर्व माध्यमिक शिष्यवृत्ती परीक्षा अर्ज',
-  'कक्षा 5 एवं 8 राज्य छात्रवृत्ति परीक्षा आवेदन पत्र जमा करने संबंधी सूचना',
-  'Forms for the Maharashtra State Pre-Upper Primary (Class 5) and Pre-Secondary (Class 8) Scholarship Exams are now open. Last date for registration is 15th October.',
-  'महाराष्ट्र राज्य परीक्षा परिषद आयोजित इयत्ता ५ वी व ८ वी शिष्यवृत्ती परीक्षेचे ऑनलाइन अर्ज भरणे सुरू झाले आहे. अंतिम मुदत १५ ऑक्टोबर आहे.',
-  'महाराष्ट्र राज्य परीक्षा परिषद द्वारा आयोजित कक्षा 5 एवं 8 छात्रवृत्ति परीक्षा के ऑनलाइन आवेदन प्रारंभ हो चुके हैं। अंतिम तिथि 15 अक्टूबर है।',
-  'exam',
-  '/uploads/scholarship_form_notice.pdf',
-  'secondary',
-  8,
-  1
-);
-
-insertNotice.run(
-  'HSC Board Exam Form Filling Notice (Class 12 Science/Commerce/Arts)',
-  'All Class 12 students are instructed to submit their HSC Board Exam forms along with marksheets of Class 10 and 11 to the Junior College Office by 20th October.',
-  'HSC Board Exam Form Filling Notice (Class 12 Science/Commerce/Arts)',
-  'इयत्ता १२ वी (HSC) बोर्ड परीक्षा अर्ज भरण्याबाबत सूचना',
-  'कक्षा 12 (HSC) बोर्ड परीक्षा आवेदन पत्र भरने संबंधी आवश्यक सूचना',
-  'All Class 12 students are instructed to submit their HSC Board Exam forms along with marksheets of Class 10 and 11 to the Junior College Office by 20th October.',
-  'इयत्ता १२ वी च्या सर्व विद्यार्थ्यांनी आपले एच.एस.सी. बोर्ड परीक्षा अर्ज १० वी व ११ वी गुणपत्रकासह २० ऑक्टोबरपर्यंत कनिष्ठ महाविद्यालय कार्यालयात जमा करावेत.',
-  'कक्षा 12 के सभी छात्र अपने एच.एस.सी. बोर्ड परीक्षा प्रपत्र 10वीं व 11वीं की अंकसूची सहित 20 अक्टूबर तक कनिष्ठ महाविद्यालय कार्यालय में जमा करें।',
-  'board_exam',
-  '/uploads/hsc_exam_instructions.pdf',
-  'high-school',
-  12,
-  1
-);
-
-insertNotice.run(
-  'Annual Sports & Cultural Week 2026 Announcement',
-  'The Annual School Sports Day and Cultural Fest will take place from 14th to 18th November. Inter-section competitions across all 3 sections will be conducted.',
-  'Annual Sports & Cultural Week 2026 Announcement',
-  'वार्षिक क्रीडा व स्नेहसंमेलन २०२६ जाहीर',
-  'वार्षिक खेलकूद एवं सांस्कृतिक सप्ताह 2026 की घोषणा',
-  'The Annual School Sports Day and Cultural Fest will take place from 14th to 18th November. Inter-section competitions across all 3 sections will be conducted.',
-  'शाळेचे वार्षिक क्रीडा सामने व सांस्कृतिक कार्यक्रम १४ ते १८ नोव्हेंबर दरम्यान पार पडतील. तिन्ही विभागांमधील आंतर-शालेय स्पर्धा आयोजित केल्या जातील.',
-  'विद्यालय के वार्षिक खेलकूद एवं सांस्कृतिक कार्यक्रम 14 से 18 नवंबर के बीच आयोजित किए जाएंगे। तीनों विभागों में अंतर-विद्यालयीन प्रतियोगिताएं होंगी।',
-  'event',
-  null,
-  null,
-  null,
-  0
-);
-
-console.log('✅ Seeded Notices');
+console.log(`✅ Seeded ${GOVERNMENT_NOTICES.length} Notices`);
 
 // 8. Seed Results, Progress Reports, Attendance & Homework
 const insertResult = db.prepare(`

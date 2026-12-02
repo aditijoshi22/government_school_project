@@ -20,6 +20,12 @@ pnpm-debug.log*
 .DS_Store
 Thumbs.db
 
+# Firebase credentials
+*serviceAccount*.json
+*service-account*.json
+firebase-key.json
+!serviceAccountKey.example.json
+
 # IDE
 .vscode/
 .idea/

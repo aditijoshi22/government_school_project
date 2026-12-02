@@ -2,6 +2,7 @@
   "name": "government-school-project",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "Government School Information & Management System",
   "scripts": {
     "dev": "concurrently \"npm --prefix server run dev\" \"npm --prefix client run dev\"",

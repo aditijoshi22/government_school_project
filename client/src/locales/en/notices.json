@@ -1,6 +1,8 @@
 {
   "pageTitle": "School Notices & Circulars",
-  "pageSubtitle": "Official announcements, examination schedules, holiday circulars, and departmental orders.",
+  "pageSubtitle": "Real-time announcements, scholarship alerts, parent-teacher meetings, examination schedules, and government circulars.",
   "badge": "Notices",
-  "noNotices": "No notices currently available in this section."
+  "noNotices": "No notices currently available in this section.",
+  "allCategories": "All Categories",
+  "liveUpdates": "Real-Time Live Feed"
 }

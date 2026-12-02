@@ -7,6 +7,8 @@ import { getSectionName } from '@shared/sections.config';
 import { formatLocalizedNumber, formatLocalizedDate, getLocalizedText } from '../../utils/bilingual';
 
 import DashboardLoadingSkeleton from '../../components/common/DashboardLoadingSkeleton';
+import { useRealtimeNotices } from '../../hooks/useRealtimeNotices';
+import { getNoticeCategoryMeta } from '../../utils/noticeCategories';
 
 export default function StudentDashboard({ user }) {
   const { t, i18n } = useTranslation(['dashboard', 'common', 'results']);
@@ -18,6 +20,10 @@ export default function StudentDashboard({ user }) {
   useEffect(() => {
     fetchStudentData();
   }, [i18n.language]);
+
+  useRealtimeNotices(() => {
+    fetchStudentData();
+  });
 
   const fetchStudentData = () => {
     setLoading(true);
@@ -437,24 +443,34 @@ export default function StudentDashboard({ user }) {
         <div className="space-y-4">
           <h3 className="text-lg font-bold text-slate-900 dark:text-white">{t('dashboard.tabNotices')}</h3>
           <div className="space-y-3">
-            {notices.map(notice => (
-              <div key={notice.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300 font-bold px-2 py-0.5 rounded-full text-[10px] uppercase">
-                    {notice.category}
-                  </span>
-                  <span className="text-slate-400">{formatLocalizedDate(notice.created_at, i18n.language)}</span>
+            {notices.map(notice => {
+              const catMeta = getNoticeCategoryMeta(notice.category, i18n.language);
+              return (
+                <div key={notice.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-sm space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-2">
+                      {notice.is_important === 1 && (
+                        <span className="bg-rose-500 text-white font-bold px-2 py-0.5 rounded-full text-[10px] uppercase">
+                          {t('common.badgeImportant')}
+                        </span>
+                      )}
+                      <span className={`font-bold px-2 py-0.5 rounded-full text-[10px] ${catMeta.badgeClass}`}>
+                        {catMeta.label}
+                      </span>
+                    </div>
+                    <span className="text-slate-400">{formatLocalizedDate(notice.created_at, i18n.language)}</span>
+                  </div>
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">{getLocalizedText(notice, 'title', i18n.language)}</h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-300">{getLocalizedText(notice, 'content', i18n.language)}</p>
+                  {notice.attachment_url && (
+                    <a href={notice.attachment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-amber-600 font-bold hover:underline pt-1">
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{t('common.downloadPdf')}</span>
+                    </a>
+                  )}
                 </div>
-                <h4 className="font-bold text-sm text-slate-900 dark:text-white">{getLocalizedText(notice, 'title', i18n.language)}</h4>
-                <p className="text-xs text-slate-600 dark:text-slate-300">{getLocalizedText(notice, 'content', i18n.language)}</p>
-                {notice.attachment_url && (
-                  <a href={notice.attachment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-amber-600 font-bold hover:underline pt-1">
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{t('common.downloadPdf')}</span>
-                  </a>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

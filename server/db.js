@@ -87,11 +87,15 @@ export function initDatabase() {
       full_name TEXT NOT NULL,
       designation TEXT NOT NULL,
       qualification TEXT NOT NULL,
+      education TEXT,
+      experience TEXT,
+      bio TEXT,
       phone TEXT NOT NULL,
       email TEXT NOT NULL,
       photo TEXT,
       department TEXT,
       section_id TEXT,
+      assigned_class INTEGER,
       FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE SET NULL
     );
 
@@ -366,7 +370,17 @@ export function initDatabase() {
     `ALTER TABLE teachers ADD COLUMN qualification_hi TEXT`,
     `ALTER TABLE teachers ADD COLUMN department_en TEXT`,
     `ALTER TABLE teachers ADD COLUMN department_mr TEXT`,
-    `ALTER TABLE teachers ADD COLUMN department_hi TEXT`
+    `ALTER TABLE teachers ADD COLUMN department_hi TEXT`,
+    `ALTER TABLE teachers ADD COLUMN education TEXT`,
+    `ALTER TABLE teachers ADD COLUMN education_en TEXT`,
+    `ALTER TABLE teachers ADD COLUMN education_mr TEXT`,
+    `ALTER TABLE teachers ADD COLUMN education_hi TEXT`,
+    `ALTER TABLE teachers ADD COLUMN experience TEXT`,
+    `ALTER TABLE teachers ADD COLUMN experience_en TEXT`,
+    `ALTER TABLE teachers ADD COLUMN experience_mr TEXT`,
+    `ALTER TABLE teachers ADD COLUMN experience_hi TEXT`,
+    `ALTER TABLE teachers ADD COLUMN bio TEXT`,
+    `ALTER TABLE teachers ADD COLUMN assigned_class INTEGER`
   ];
 
   alterQueries.forEach(q => {

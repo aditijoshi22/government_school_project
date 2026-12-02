@@ -1,3 +1,6 @@
+import dotenv from 'dotenv';
+dotenv.config();
+
 import express from 'express';
 import cors from 'cors';
 import path from 'path';
@@ -6,8 +9,10 @@ import bcrypt from 'bcryptjs';
 import db, { initDatabase } from './db.js';
 import schoolConfig from '../shared/school.config.js';
 import { SECTIONS_CONFIG, getSectionById, getSectionByClass } from '../shared/sections.config.js';
-import { authenticateToken, authorizeRoles, generateToken } from './middleware/auth.js';
+import { authenticateToken, authorizeRoles, generateToken, generateFirebaseCustomToken } from './middleware/auth.js';
 import { upload } from './middleware/upload.js';
+import { initFirebase, getFirebaseStatus, isFirebaseReady } from './firebase.js';
+import { syncAllToFirestore, syncRecordToFirestore, deleteRecordFromFirestore, syncUserToFirebaseAuth } from './services/firebaseSync.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,13 +23,38 @@ const PORT = process.env.PORT || 5000;
 // Initialize database
 initDatabase();
 
+// Initialize Firebase Admin backend connection
+initFirebase();
+
 // Middleware
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/assets', express.static(path.join(__dirname, '../client/public/assets')));
+app.use('/assets', express.static(path.join(__dirname, '../assets')));
 
 // -------------------------------------------------------------
+// -------------------------------------------------------------
+// REAL-TIME NOTICES SSE STREAM REGISTRY
+// -------------------------------------------------------------
+const noticeStreamClients = new Set();
+
+function broadcastNoticeEvent(action, notice = null) {
+  const payload = JSON.stringify({
+    action,
+    notice,
+    timestamp: new Date().toISOString()
+  });
+  for (const clientRes of noticeStreamClients) {
+    try {
+      clientRes.write(`event: notice_update\ndata: ${payload}\n\n`);
+    } catch (err) {
+      noticeStreamClients.delete(clientRes);
+    }
+  }
+}
+
 // 1. CONFIG ROUTES
 // -------------------------------------------------------------
 app.get('/api/config/school', (req, res) => {
@@ -42,15 +72,37 @@ app.get('/api/config/sections', (req, res) => {
 // Home page aggregate data
 app.get('/api/public/home', (req, res) => {
   try {
-    const notices = db.prepare(`SELECT * FROM notices ORDER BY created_at DESC LIMIT 6`).all();
+    const rawNotices = db.prepare(`SELECT * FROM notices ORDER BY is_important DESC, created_at DESC LIMIT 8`).all();
+    const notices = rawNotices.map(n => localizeRow(n, req.query.lang));
     const events = db.prepare(`SELECT * FROM events ORDER BY event_date ASC LIMIT 4`).all();
     const albums = db.prepare(`SELECT * FROM gallery_albums ORDER BY date DESC LIMIT 4`).all();
 
-    // Top achievers mock data from database results
+    // Board Exam Topper data with student photos from assets
     const topAchievers = [
-      { name: 'Rohit Patil', class: 'Class 12 (Science)', score: '96.4%', title: 'HSC College Topper', photo: 'https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&q=80&w=200' },
-      { name: 'Ananya Deshmukh', class: 'Class 8', score: 'State Scholar', title: 'Class 8 Scholarship Awardee', photo: 'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&q=80&w=200' },
-      { name: 'Pranav Kulkarni', class: 'Class 10', score: '95.8%', title: 'SSC District Merit Ranker', photo: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=200' }
+      {
+        name: 'Mukesh inddal ade',
+        class: 'Class 10th',
+        percentage: '75.60%',
+        score: '75.60%',
+        title: 'Board Exam Topper',
+        photo: '/assets/Topper Student/WhatsApp Image 2026-10-26 at 1.40.37 PM.jpeg'
+      },
+      {
+        name: 'Kunal gokul ade',
+        class: 'Class 10',
+        percentage: '69.60%',
+        score: '69.60%',
+        title: 'Board Exam Topper',
+        photo: '/assets/Topper Student/WhatsApp Image 2026-10-26 at 1.41.29 PM.jpeg'
+      },
+      {
+        name: 'Pruthviraj kishor rathod',
+        class: 'Class 10',
+        percentage: '70.40%',
+        score: '70.40%',
+        title: 'Board Exam Topper',
+        photo: '/assets/Topper Student/WhatsApp Image 2026-10-26 at 1.42.51 PM.jpeg'
+      }
     ];
 
     res.json({
@@ -71,7 +123,12 @@ app.get('/api/public/home', (req, res) => {
 
 // Multilingual helper to localize a row based on optional lang parameter
 function localizeRow(row, lang) {
-  if (!row || !lang) return row;
+  if (!row) return row;
+  if (!lang) {
+    row.name = row.full_name || row.name || '';
+    row.full_name = row.name;
+    return row;
+  }
   const l = lang.startsWith('mr') ? 'mr' : lang.startsWith('hi') ? 'hi' : 'en';
   const localized = { ...row };
   if (l === 'mr') {
@@ -80,27 +137,67 @@ function localizeRow(row, lang) {
     localized.content = row.content_mr || row.content_en || row.content || '';
     localized.designation = row.designation_mr || row.designation_en || row.designation || '';
     localized.department = row.department_mr || row.department_en || row.department || '';
-    localized.qualification = row.qualification_mr || row.qualification_en || row.qualification || '';
+    localized.qualification = row.qualification_mr || row.qualification_en || row.qualification || row.education || '';
+    localized.education = row.education_mr || row.education_en || row.education || row.qualification || '';
+    localized.experience = row.experience_mr || row.experience_en || row.experience || '';
     localized.tag = row.tag_mr || row.tag_en || row.tag || '';
+    localized.full_name = row.full_name_mr || row.full_name_en || row.full_name || row.name || '';
+    localized.name = localized.full_name;
   } else if (l === 'hi') {
     localized.title = row.title_hi || row.title_en || row.title || '';
     localized.description = row.description_hi || row.description_en || row.description || '';
     localized.content = row.content_hi || row.content_en || row.content || '';
     localized.designation = row.designation_hi || row.designation_en || row.designation || '';
     localized.department = row.department_hi || row.department_en || row.department || '';
-    localized.qualification = row.qualification_hi || row.qualification_en || row.qualification || '';
+    localized.qualification = row.qualification_hi || row.qualification_en || row.qualification || row.education || '';
+    localized.education = row.education_hi || row.education_en || row.education || row.qualification || '';
+    localized.experience = row.experience_hi || row.experience_en || row.experience || '';
     localized.tag = row.tag_hi || row.tag_en || row.tag || '';
+    localized.full_name = row.full_name_hi || row.full_name_en || row.full_name || row.name || '';
+    localized.name = localized.full_name;
   } else {
     localized.title = row.title_en || row.title || '';
     localized.description = row.description_en || row.description || '';
     localized.content = row.content_en || row.content || '';
     localized.designation = row.designation_en || row.designation || '';
     localized.department = row.department_en || row.department || '';
-    localized.qualification = row.qualification_en || row.qualification || '';
+    localized.qualification = row.qualification_en || row.qualification || row.education || '';
+    localized.education = row.education_en || row.education || row.qualification || '';
+    localized.experience = row.experience_en || row.experience || '';
     localized.tag = row.tag_en || row.tag || '';
+    localized.full_name = row.full_name_en || row.full_name || row.name || '';
+    localized.name = localized.full_name;
   }
   return localized;
 }
+
+// Public Notices Real-Time SSE Stream
+app.get('/api/public/notices/stream', (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') {
+    res.flushHeaders();
+  }
+
+  noticeStreamClients.add(res);
+  res.write(`event: connected\ndata: ${JSON.stringify({ status: 'live', timestamp: new Date().toISOString() })}\n\n`);
+
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(`: heartbeat ${Date.now()}\n\n`);
+    } catch (e) {
+      clearInterval(keepAlive);
+      noticeStreamClients.delete(res);
+    }
+  }, 25000);
+
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    noticeStreamClients.delete(res);
+  });
+});
 
 // Public Notices
 app.get('/api/public/notices', (req, res) => {
@@ -386,7 +483,7 @@ app.post('/api/public/enquiry', (req, res) => {
 // -------------------------------------------------------------
 // 3. AUTH ROUTES
 // -------------------------------------------------------------
-app.post('/api/auth/login', (req, res) => {
+app.post('/api/auth/login', async (req, res) => {
   try {
     const { username, password } = req.body;
     if (!username || !password) {
@@ -404,6 +501,7 @@ app.post('/api/auth/login', (req, res) => {
     }
 
     const token = generateToken(user);
+    const firebaseToken = await generateFirebaseCustomToken(user);
 
     // Fetch associated entity detail (student or teacher if applicable)
     let profileData = null;
@@ -416,6 +514,7 @@ app.post('/api/auth/login', (req, res) => {
     res.json({
       success: true,
       token,
+      firebaseToken,
       user: {
         id: user.id,
         username: user.username,
@@ -424,6 +523,38 @@ app.post('/api/auth/login', (req, res) => {
         section_id: user.section_id,
         profileData
       }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// -------------------------------------------------------------
+// FIREBASE INTEGRATION ROUTES
+// -------------------------------------------------------------
+app.get('/api/firebase/status', (req, res) => {
+  const status = getFirebaseStatus();
+  res.json({
+    success: true,
+    ...status,
+    ready: isFirebaseReady(),
+    mode: isFirebaseReady() ? 'Connected (Firestore + Auth Active)' : 'SQLite Hybrid (Awaiting serviceAccountKey.json)'
+  });
+});
+
+app.post('/api/firebase/sync', authenticateToken, authorizeRoles('admin'), async (req, res) => {
+  try {
+    if (!isFirebaseReady()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Firebase is not initialized. Please provide serviceAccountKey.json or set FIREBASE_* environment variables.'
+      });
+    }
+    const summary = await syncAllToFirestore();
+    res.json({
+      success: true,
+      message: 'Successfully synchronized data to Firebase Firestore & Auth',
+      summary
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -524,36 +655,121 @@ app.get('/api/admin/students', authenticateToken, authorizeRoles('admin', 'teach
   }
 });
 
-app.post('/api/admin/students', authenticateToken, authorizeRoles('admin'), (req, res) => {
+app.post('/api/admin/students', authenticateToken, authorizeRoles('admin'), upload.single('photo'), (req, res) => {
   try {
     const {
       gr_number, roll_number, first_name, last_name, gender, dob,
       section_id, class_number, division_name, stream, father_name, mother_name, phone, address
     } = req.body;
 
+    if (!first_name || !last_name || !section_id || !class_number || !roll_number) {
+      return res.status(400).json({ success: false, message: 'First name, Last name, Section, Class, and Roll number are required' });
+    }
+
+    const grNum = gr_number && gr_number.trim()
+      ? gr_number.trim()
+      : `GR-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const existingStudent = db.prepare(`SELECT * FROM students WHERE gr_number = ?`).get(grNum);
+    if (existingStudent) {
+      return res.status(400).json({ success: false, message: 'A student with this GR Number already exists' });
+    }
+
+    const photoUrl = req.file ? `/uploads/${req.file.filename}` : (req.body.photo || 'https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&q=80&w=200');
+
+    // Create student login user
+    let userId = null;
+    try {
+      const studentUsername = grNum.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const salt = bcrypt.genSaltSync(10);
+      const passHash = bcrypt.hashSync(dob ? dob.replace(/-/g, '') : 'student123', salt);
+      const userRes = db.prepare(`
+        INSERT INTO users (username, email, password_hash, role, section_id)
+        VALUES (?, ?, ?, 'student_parent', ?)
+      `).run(studentUsername, `${studentUsername}@school.local`, passHash, section_id);
+      userId = userRes.lastInsertRowid;
+    } catch (e) {
+      // User may already exist
+    }
+
     const result = db.prepare(`
-      INSERT INTO students (gr_number, roll_number, first_name, last_name, gender, dob, section_id, class_number, division_name, stream, father_name, mother_name, phone, address)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO students (gr_number, roll_number, first_name, last_name, gender, dob, section_id, class_number, division_name, stream, father_name, mother_name, phone, address, photo, user_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      gr_number, roll_number, first_name, last_name, gender, dob,
-      section_id, class_number, division_name || 'A', stream || 'none',
-      father_name, mother_name, phone, address
+      grNum, parseInt(roll_number, 10), first_name, last_name, gender || 'Male', dob || '2015-01-01',
+      section_id, parseInt(class_number, 10), division_name || 'A', stream || 'none',
+      father_name || '', mother_name || '', phone || '', address || '', photoUrl, userId
     );
 
-    res.json({ success: true, message: 'Student registered successfully', id: result.lastInsertRowid });
+    const studentId = result.lastInsertRowid;
+    // Real-time Cloud Firestore sync
+    syncRecordToFirestore('students', studentId, {
+      id: studentId,
+      gr_number: grNum,
+      roll_number: parseInt(roll_number, 10),
+      first_name,
+      last_name,
+      gender: gender || 'Male',
+      dob: dob || '2015-01-01',
+      section_id,
+      class_number: parseInt(class_number, 10),
+      division_name: division_name || 'A',
+      stream: stream || 'none',
+      father_name: father_name || '',
+      mother_name: mother_name || '',
+      phone: phone || '',
+      address: address || '',
+      photo: photoUrl,
+      user_id: userId
+    });
+    if (userId) {
+      syncRecordToFirestore('users', userId, {
+        id: userId,
+        username: studentUsername,
+        email: `${studentUsername}@school.local`,
+        role: 'student_parent',
+        section_id
+      });
+    }
+
+    res.json({ success: true, message: 'Student registered successfully (Synced to Firebase)', id: studentId, gr_number: grNum });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
 });
 
-app.put('/api/admin/students/:id', authenticateToken, authorizeRoles('admin'), (req, res) => {
+app.put('/api/admin/students/:id', authenticateToken, authorizeRoles('admin'), upload.single('photo'), (req, res) => {
   try {
     const { id } = req.params;
-    const { first_name, last_name, phone, address, class_number, division_name } = req.body;
+    const { first_name, last_name, phone, address, class_number, division_name, section_id, stream, father_name, mother_name, dob, gender, photo } = req.body;
+    const existing = db.prepare(`SELECT * FROM students WHERE id = ?`).get(id);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Student not found' });
+    }
+
+    const photoUrl = req.file ? `/uploads/${req.file.filename}` : (photo || existing.photo);
+
     db.prepare(`
-      UPDATE students SET first_name = ?, last_name = ?, phone = ?, address = ?, class_number = ?, division_name = ?
+      UPDATE students 
+      SET first_name = ?, last_name = ?, phone = ?, address = ?, class_number = ?, division_name = ?,
+          section_id = ?, stream = ?, father_name = ?, mother_name = ?, dob = ?, gender = ?, photo = ?
       WHERE id = ?
-    `).run(first_name, last_name, phone, address, class_number, division_name, id);
+    `).run(
+      first_name || existing.first_name,
+      last_name || existing.last_name,
+      phone !== undefined ? phone : existing.phone,
+      address !== undefined ? address : existing.address,
+      class_number ? parseInt(class_number, 10) : existing.class_number,
+      division_name || existing.division_name,
+      section_id || existing.section_id,
+      stream || existing.stream,
+      father_name !== undefined ? father_name : existing.father_name,
+      mother_name !== undefined ? mother_name : existing.mother_name,
+      dob || existing.dob,
+      gender || existing.gender,
+      photoUrl,
+      id
+    );
     res.json({ success: true, message: 'Student details updated successfully' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -563,8 +779,233 @@ app.put('/api/admin/students/:id', authenticateToken, authorizeRoles('admin'), (
 app.delete('/api/admin/students/:id', authenticateToken, authorizeRoles('admin'), (req, res) => {
   try {
     const { id } = req.params;
+    const student = db.prepare(`SELECT * FROM students WHERE id = ?`).get(id);
+    if (student && student.user_id) {
+      db.prepare(`DELETE FROM users WHERE id = ?`).run(student.user_id);
+    }
     db.prepare(`DELETE FROM students WHERE id = ?`).run(id);
     res.json({ success: true, message: 'Student record deleted' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// -------------------------------------------------------------
+// TEACHER MANAGEMENT (SUPER ADMIN & SECTION ADMIN)
+// -------------------------------------------------------------
+app.get('/api/admin/teachers', authenticateToken, authorizeRoles('admin'), (req, res) => {
+  try {
+    const { section_id } = req.query;
+    let query = `SELECT * FROM teachers WHERE 1=1`;
+    let params = [];
+    if (section_id && section_id !== 'all') {
+      query += ` AND (section_id = ? OR section_id IS NULL)`;
+      params.push(section_id);
+    }
+    query += ` ORDER BY id ASC`;
+    const teachers = db.prepare(query).all(...params);
+    const data = teachers.map(t => localizeRow(t, req.query.lang));
+    res.json({ success: true, data });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+app.post('/api/admin/teachers', authenticateToken, authorizeRoles('admin'), upload.single('photo'), (req, res) => {
+  try {
+    const {
+      full_name, employee_id, email, username, password,
+      designation, qualification, education, experience, phone, department,
+      section_id, assigned_class
+    } = req.body;
+
+    if (!full_name || !employee_id || !email) {
+      return res.status(400).json({ success: false, message: 'Full name, Employee ID, and Email are required' });
+    }
+
+    const existingEmp = db.prepare(`SELECT * FROM teachers WHERE employee_id = ?`).get(employee_id);
+    if (existingEmp) {
+      return res.status(400).json({ success: false, message: 'Employee ID is already registered' });
+    }
+
+    const finalUsername = (username && username.trim()) || employee_id.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const existingUser = db.prepare(`SELECT * FROM users WHERE username = ? OR email = ?`).get(finalUsername, email);
+    if (existingUser) {
+      return res.status(400).json({ success: false, message: 'Username or Email is already registered' });
+    }
+
+    // Create User account with role 'teacher'
+    const salt = bcrypt.genSaltSync(10);
+    const passHash = bcrypt.hashSync(password || 'teacher123', salt);
+    const userRes = db.prepare(`
+      INSERT INTO users (username, email, password_hash, role, section_id)
+      VALUES (?, ?, ?, 'teacher', ?)
+    `).run(finalUsername, email, passHash, section_id || 'primary');
+
+    const photoUrl = req.file ? `/uploads/${req.file.filename}` : (req.body.photo || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=200');
+    const finalQual = education || qualification || 'B.Ed.';
+    const finalExp = experience || '';
+
+    const teacherRes = db.prepare(`
+      INSERT INTO teachers (
+        user_id, employee_id, full_name, designation, designation_en,
+        qualification, qualification_en, education, education_en,
+        experience, experience_en, phone, email, photo, department, department_en, section_id, assigned_class
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      userRes.lastInsertRowid, employee_id, full_name,
+      designation || 'Teacher', designation || 'Teacher',
+      finalQual, finalQual, finalQual, finalQual,
+      finalExp, finalExp, phone || '', email, photoUrl,
+      department || 'General', department || 'General',
+      section_id || 'primary', assigned_class ? parseInt(assigned_class, 10) : null
+    );
+
+    if (assigned_class) {
+      db.prepare(`
+        INSERT INTO teacher_assignments (teacher_id, section_id, class_number, division_name)
+        VALUES (?, ?, ?, 'A')
+      `).run(teacherRes.lastInsertRowid, section_id || 'primary', parseInt(assigned_class, 10));
+    }
+
+    const newTeacherId = teacherRes.lastInsertRowid;
+    const newUserId = userRes.lastInsertRowid;
+
+    // Real-time Cloud Firestore & Firebase Auth Sync
+    syncRecordToFirestore('teachers', newTeacherId, {
+      id: newTeacherId,
+      user_id: newUserId,
+      employee_id,
+      full_name,
+      designation: designation || 'Teacher',
+      designation_en: designation || 'Teacher',
+      qualification: finalQual,
+      education: finalQual,
+      experience: finalExp,
+      phone: phone || '',
+      email,
+      photo: photoUrl,
+      department: department || 'General',
+      section_id: section_id || 'primary',
+      assigned_class: assigned_class ? parseInt(assigned_class, 10) : null
+    });
+
+    syncRecordToFirestore('users', newUserId, {
+      id: newUserId,
+      username: finalUsername,
+      email,
+      role: 'teacher',
+      section_id: section_id || 'primary'
+    });
+
+    syncUserToFirebaseAuth({
+      id: newUserId,
+      username: finalUsername,
+      email,
+      displayName: full_name,
+      role: 'teacher',
+      section_id: section_id || 'primary'
+    }, password || 'teacher123');
+
+    res.json({
+      success: true,
+      message: 'Teacher registered successfully (Synced to Firebase Cloud)',
+      firebaseSynced: isFirebaseReady(),
+      data: { id: newTeacherId, username: finalUsername, full_name }
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+app.put('/api/admin/teachers/:id', authenticateToken, authorizeRoles('admin'), upload.single('photo'), (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      full_name, designation, qualification, education, experience,
+      phone, email, department, section_id, assigned_class, photo
+    } = req.body;
+
+    const existing = db.prepare(`SELECT * FROM teachers WHERE id = ?`).get(id);
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Teacher record not found' });
+    }
+
+    const photoUrl = req.file ? `/uploads/${req.file.filename}` : (photo || existing.photo);
+    const finalQual = education || qualification || existing.qualification;
+    const finalExp = experience !== undefined ? experience : existing.experience;
+
+    db.prepare(`
+      UPDATE teachers
+      SET full_name = ?, designation = ?, designation_en = ?,
+          qualification = ?, qualification_en = ?, education = ?, education_en = ?,
+          experience = ?, experience_en = ?, phone = ?, email = ?,
+          department = ?, department_en = ?, section_id = ?, assigned_class = ?, photo = ?
+      WHERE id = ?
+    `).run(
+      full_name || existing.full_name,
+      designation || existing.designation, designation || existing.designation,
+      finalQual, finalQual, finalQual, finalQual,
+      finalExp, finalExp,
+      phone !== undefined ? phone : existing.phone,
+      email || existing.email,
+      department || existing.department, department || existing.department,
+      section_id || existing.section_id,
+      assigned_class ? parseInt(assigned_class, 10) : existing.assigned_class,
+      photoUrl,
+      id
+    );
+
+    if (existing.user_id) {
+      db.prepare(`UPDATE users SET section_id = ?, email = ? WHERE id = ?`).run(
+        section_id || existing.section_id,
+        email || existing.email,
+        existing.user_id
+      );
+    }
+
+    // Real-time Cloud Firestore sync
+    syncRecordToFirestore('teachers', id, {
+      id: parseInt(id, 10),
+      full_name: full_name || existing.full_name,
+      designation: designation || existing.designation,
+      qualification: finalQual,
+      phone: phone !== undefined ? phone : existing.phone,
+      email: email || existing.email,
+      department: department || existing.department,
+      section_id: section_id || existing.section_id,
+      assigned_class: assigned_class ? parseInt(assigned_class, 10) : existing.assigned_class,
+      photo: photoUrl
+    });
+
+    res.json({ success: true, message: 'Teacher record updated successfully (Synced to Firebase)' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+app.delete('/api/admin/teachers/:id', authenticateToken, authorizeRoles('admin'), (req, res) => {
+  try {
+    const { id } = req.params;
+    const teacher = db.prepare(`SELECT * FROM teachers WHERE id = ?`).get(id);
+    if (!teacher) {
+      return res.status(404).json({ success: false, message: 'Teacher not found' });
+    }
+
+    db.prepare(`DELETE FROM teacher_assignments WHERE teacher_id = ?`).run(id);
+    db.prepare(`DELETE FROM teachers WHERE id = ?`).run(id);
+    if (teacher.user_id) {
+      db.prepare(`DELETE FROM users WHERE id = ?`).run(teacher.user_id);
+    }
+
+    // Real-time Cloud Firestore sync
+    deleteRecordFromFirestore('teachers', id);
+    if (teacher.user_id) {
+      deleteRecordFromFirestore('users', teacher.user_id);
+    }
+
+    res.json({ success: true, message: 'Teacher and associated login deleted successfully (Removed from Firebase)' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -613,7 +1054,7 @@ app.put('/api/admin/admissions/:id/status', authenticateToken, authorizeRoles('a
 // Full Notice Management CRUD
 app.get('/api/admin/notices', authenticateToken, authorizeRoles('admin', 'teacher'), (req, res) => {
   try {
-    const notices = db.prepare(`SELECT * FROM notices ORDER BY created_at DESC`).all();
+    const notices = db.prepare(`SELECT * FROM notices ORDER BY is_important DESC, created_at DESC`).all();
     res.json({ success: true, data: notices });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -643,7 +1084,11 @@ app.post('/api/admin/notices', authenticateToken, authorizeRoles('admin', 'teach
       is_important === 'true' || is_important === true || is_important === 1 ? 1 : 0
     );
 
-    res.json({ success: true, message: 'Notice published successfully', id: result.lastInsertRowid });
+    const createdNotice = db.prepare(`SELECT * FROM notices WHERE id = ?`).get(result.lastInsertRowid);
+    syncRecordToFirestore('notices', result.lastInsertRowid, createdNotice);
+    broadcastNoticeEvent('created', createdNotice);
+
+    res.json({ success: true, message: 'Notice published successfully (Live & Synced to Firebase)', id: result.lastInsertRowid, data: createdNotice });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -652,7 +1097,7 @@ app.post('/api/admin/notices', authenticateToken, authorizeRoles('admin', 'teach
 app.put('/api/admin/notices/:id', authenticateToken, authorizeRoles('admin'), upload.single('attachment'), (req, res) => {
   try {
     const { id } = req.params;
-    const { title_en, title_mr, title_hi, content_en, content_mr, content_hi, category, section_id, is_important } = req.body;
+    const { title_en, title_mr, title_hi, content_en, content_mr, content_hi, category, section_id, class_number, is_important } = req.body;
     const existing = db.prepare(`SELECT * FROM notices WHERE id = ?`).get(id);
 
     if (!existing) {
@@ -669,17 +1114,22 @@ app.put('/api/admin/notices/:id', authenticateToken, authorizeRoles('admin'), up
 
     db.prepare(`
       UPDATE notices 
-      SET title = ?, content = ?, title_en = ?, title_mr = ?, title_hi = ?, content_en = ?, content_mr = ?, content_hi = ?, category = ?, attachment_url = ?, section_id = ?, is_important = ?
+      SET title = ?, content = ?, title_en = ?, title_mr = ?, title_hi = ?, content_en = ?, content_mr = ?, content_hi = ?, category = ?, attachment_url = ?, section_id = ?, class_number = ?, is_important = ?
       WHERE id = ?
     `).run(
       finalTitleEn, finalContentEn, finalTitleEn, finalTitleMr, finalTitleHi, finalContentEn, finalContentMr, finalContentHi,
       category || existing.category, attachment_url,
-      !section_id || section_id === 'all' ? null : section_id,
+      section_id === undefined ? existing.section_id : (!section_id || section_id === 'all' ? null : section_id),
+      class_number !== undefined ? (class_number ? parseInt(class_number, 10) : null) : existing.class_number,
       is_important === 'true' || is_important === true || is_important === 1 ? 1 : 0,
       id
     );
 
-    res.json({ success: true, message: 'Notice updated successfully' });
+    const updatedNotice = db.prepare(`SELECT * FROM notices WHERE id = ?`).get(id);
+    syncRecordToFirestore('notices', id, updatedNotice);
+    broadcastNoticeEvent('updated', updatedNotice);
+
+    res.json({ success: true, message: 'Notice updated successfully (Live & Synced to Firebase)', data: updatedNotice });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -689,7 +1139,10 @@ app.delete('/api/admin/notices/:id', authenticateToken, authorizeRoles('admin'),
   try {
     const { id } = req.params;
     db.prepare(`DELETE FROM notices WHERE id = ?`).run(id);
-    res.json({ success: true, message: 'Notice deleted successfully' });
+    deleteRecordFromFirestore('notices', id);
+    broadcastNoticeEvent('deleted', { id: parseInt(id, 10) });
+
+    res.json({ success: true, message: 'Notice deleted successfully (Live & Removed from Firebase)' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -795,17 +1248,31 @@ app.get('/api/teacher/dashboard', authenticateToken, authorizeRoles('teacher'), 
         full_name: userRecord?.username || 'Teacher',
         designation: 'Teacher',
         qualification: 'B.Ed.',
+        education: 'B.Ed.',
+        experience: '2 Years',
         phone: '',
         email: userRecord?.email || '',
         photo: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=200',
         department: 'General',
-        section_id: userRecord?.section_id || 'primary'
+        section_id: userRecord?.section_id || 'primary',
+        assigned_class: null
       };
     }
 
-    const assignments = teacher.id
+    let assignments = teacher.id
       ? db.prepare(`SELECT * FROM teacher_assignments WHERE teacher_id = ?`).all(teacher.id) || []
       : [];
+
+    if (assignments.length === 0 && teacher.assigned_class) {
+      assignments = [{
+        id: -1,
+        teacher_id: teacher.id,
+        section_id: teacher.section_id,
+        class_number: teacher.assigned_class,
+        division_name: 'A',
+        subject_id: 'Class Teacher'
+      }];
+    }
 
     // Assigned students in teacher's section
     const students = teacher.section_id ? db.prepare(`
@@ -822,6 +1289,8 @@ app.get('/api/teacher/dashboard', authenticateToken, authorizeRoles('teacher'), 
       SELECT * FROM timetable WHERE teacher_name LIKE ? OR section_id = ?
     `).all(`%${teacher.full_name}%`, teacher.section_id) : [];
 
+    const secConfig = getSectionById(teacher.section_id);
+
     res.json({
       success: true,
       data: {
@@ -829,9 +1298,212 @@ app.get('/api/teacher/dashboard', authenticateToken, authorizeRoles('teacher'), 
         assignments: assignments || [],
         students: students || [],
         notices: notices || [],
-        timetable: timetable || []
+        timetable: timetable || [],
+        availableClasses: secConfig ? secConfig.classes : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
       }
     });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Teacher can view and modify their own profile (photo, education, experience, phone, bio)
+app.get('/api/teacher/profile', authenticateToken, authorizeRoles('teacher'), (req, res) => {
+  try {
+    let teacher = db.prepare(`SELECT * FROM teachers WHERE user_id = ?`).get(req.user.id);
+    if (!teacher) {
+      return res.status(404).json({ success: false, message: 'Teacher profile not found' });
+    }
+    res.json({ success: true, data: teacher });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+app.put('/api/teacher/profile', authenticateToken, authorizeRoles('teacher'), upload.single('photo'), (req, res) => {
+  try {
+    const {
+      full_name, phone, designation, qualification, education,
+      experience, department, bio, photo
+    } = req.body;
+
+    let teacher = db.prepare(`SELECT * FROM teachers WHERE user_id = ?`).get(req.user.id);
+    const photoUrl = req.file ? `/uploads/${req.file.filename}` : (photo || teacher?.photo || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=200');
+    const finalQual = education || qualification || teacher?.qualification || 'B.Ed.';
+    const finalExp = experience !== undefined ? experience : (teacher?.experience || '');
+    const finalName = full_name || teacher?.full_name || req.user.username;
+    const finalPhone = phone !== undefined ? phone : (teacher?.phone || '');
+    const finalDept = department || teacher?.department || 'General';
+    const finalBio = bio !== undefined ? bio : (teacher?.bio || '');
+    const finalDesig = designation || teacher?.designation || 'Teacher';
+
+    if (teacher) {
+      db.prepare(`
+        UPDATE teachers
+        SET full_name = ?, designation = ?, designation_en = ?,
+            qualification = ?, qualification_en = ?, education = ?, education_en = ?,
+            experience = ?, experience_en = ?, phone = ?, photo = ?, department = ?, department_en = ?, bio = ?
+        WHERE id = ?
+      `).run(
+        finalName, finalDesig, finalDesig,
+        finalQual, finalQual, finalQual, finalQual,
+        finalExp, finalExp, finalPhone, photoUrl, finalDept, finalDept, finalBio,
+        teacher.id
+      );
+    } else {
+      const empId = 'EMP-' + Math.floor(100 + Math.random() * 900);
+      db.prepare(`
+        INSERT INTO teachers (
+          user_id, employee_id, full_name, designation, designation_en,
+          qualification, qualification_en, education, education_en,
+          experience, experience_en, phone, email, photo, department, department_en, section_id, bio
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(
+        req.user.id, empId, finalName, finalDesig, finalDesig,
+        finalQual, finalQual, finalQual, finalQual,
+        finalExp, finalExp, finalPhone, req.user.email || '', photoUrl, finalDept, finalDept, req.user.section_id || 'primary', finalBio
+      );
+    }
+
+    const updated = db.prepare(`SELECT * FROM teachers WHERE user_id = ?`).get(req.user.id);
+    res.json({ success: true, message: 'Profile updated successfully', data: updated });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Teacher can add student of their class/section
+app.post('/api/teacher/students', authenticateToken, authorizeRoles('teacher'), upload.single('photo'), (req, res) => {
+  try {
+    const teacher = db.prepare(`SELECT * FROM teachers WHERE user_id = ?`).get(req.user.id);
+    const teacherSec = teacher?.section_id || req.user.section_id || 'primary';
+
+    const {
+      gr_number, roll_number, first_name, last_name, gender, dob,
+      class_number, division_name, stream, father_name, mother_name, phone, address
+    } = req.body;
+
+    if (!first_name || !last_name || !class_number || !roll_number) {
+      return res.status(400).json({ success: false, message: 'First name, Last name, Roll number, and Class number are required' });
+    }
+
+    const cNum = parseInt(class_number, 10);
+    const grNum = gr_number && gr_number.trim()
+      ? gr_number.trim()
+      : `GR-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const existingStudent = db.prepare(`SELECT * FROM students WHERE gr_number = ?`).get(grNum);
+    if (existingStudent) {
+      return res.status(400).json({ success: false, message: 'A student with this GR Number already exists' });
+    }
+
+    const photoUrl = req.file ? `/uploads/${req.file.filename}` : (req.body.photo || 'https://images.unsplash.com/photo-1544717305-2782549b5136?auto=format&fit=crop&q=80&w=200');
+
+    // Create user login account for student
+    let studentUserId = null;
+    try {
+      const studentUsername = grNum.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const salt = bcrypt.genSaltSync(10);
+      const passHash = bcrypt.hashSync(dob ? dob.replace(/-/g, '') : 'student123', salt);
+      const userRes = db.prepare(`
+        INSERT INTO users (username, email, password_hash, role, section_id)
+        VALUES (?, ?, ?, 'student_parent', ?)
+      `).run(studentUsername, `${studentUsername}@school.local`, passHash, teacherSec);
+      studentUserId = userRes.lastInsertRowid;
+    } catch (e) {
+      // User may already exist
+    }
+
+    const result = db.prepare(`
+      INSERT INTO students (
+        user_id, gr_number, roll_number, first_name, last_name, gender, dob,
+        section_id, class_number, division_name, stream, father_name, mother_name, phone, address, photo
+      )
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      studentUserId, grNum, parseInt(roll_number, 10), first_name, last_name,
+      gender || 'Male', dob || '2015-01-01', teacherSec, cNum,
+      division_name || 'A', stream || 'none', father_name || '', mother_name || '',
+      phone || '', address || '', photoUrl
+    );
+
+    res.json({
+      success: true,
+      message: 'Student registered into your class successfully',
+      id: result.lastInsertRowid,
+      gr_number: grNum
+    });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Teacher can update a student in their section
+app.put('/api/teacher/students/:id', authenticateToken, authorizeRoles('teacher'), upload.single('photo'), (req, res) => {
+  try {
+    const { id } = req.params;
+    const teacher = db.prepare(`SELECT * FROM teachers WHERE user_id = ?`).get(req.user.id);
+    const existing = db.prepare(`SELECT * FROM students WHERE id = ?`).get(id);
+
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Student not found' });
+    }
+
+    if (teacher && teacher.section_id && existing.section_id !== teacher.section_id) {
+      return res.status(403).json({ success: false, message: 'You can only edit students in your section' });
+    }
+
+    const { first_name, last_name, phone, address, class_number, division_name, father_name, mother_name, dob, gender, photo } = req.body;
+    const photoUrl = req.file ? `/uploads/${req.file.filename}` : (photo || existing.photo);
+
+    db.prepare(`
+      UPDATE students 
+      SET first_name = ?, last_name = ?, phone = ?, address = ?, class_number = ?, division_name = ?,
+          father_name = ?, mother_name = ?, dob = ?, gender = ?, photo = ?
+      WHERE id = ?
+    `).run(
+      first_name || existing.first_name,
+      last_name || existing.last_name,
+      phone !== undefined ? phone : existing.phone,
+      address !== undefined ? address : existing.address,
+      class_number ? parseInt(class_number, 10) : existing.class_number,
+      division_name || existing.division_name,
+      father_name !== undefined ? father_name : existing.father_name,
+      mother_name !== undefined ? mother_name : existing.mother_name,
+      dob || existing.dob,
+      gender || existing.gender,
+      photoUrl,
+      id
+    );
+
+    res.json({ success: true, message: 'Student details updated successfully' });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+});
+
+// Teacher can delete a student in their section
+app.delete('/api/teacher/students/:id', authenticateToken, authorizeRoles('teacher'), (req, res) => {
+  try {
+    const { id } = req.params;
+    const teacher = db.prepare(`SELECT * FROM teachers WHERE user_id = ?`).get(req.user.id);
+    const existing = db.prepare(`SELECT * FROM students WHERE id = ?`).get(id);
+
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Student not found' });
+    }
+
+    if (teacher && teacher.section_id && existing.section_id !== teacher.section_id) {
+      return res.status(403).json({ success: false, message: 'You can only remove students in your section' });
+    }
+
+    if (existing.user_id) {
+      db.prepare(`DELETE FROM users WHERE id = ?`).run(existing.user_id);
+    }
+    db.prepare(`DELETE FROM students WHERE id = ?`).run(id);
+
+    res.json({ success: true, message: 'Student record deleted' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }

@@ -1,17 +1,16 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import axios from 'axios';
+import { authenticateWithFirebaseToken, firebaseSignOut } from '../firebase.js';
 
 const AuthContext = createContext();
 
 export const performSafeLogout = async () => {
   try {
-    // 1. Firebase signOut if initialized/present
-    if (typeof window !== 'undefined' && window.firebase?.auth) {
-      try {
-        await window.firebase.auth().signOut();
-      } catch (fbErr) {
-        console.warn('Firebase signOut error:', fbErr);
-      }
+    // 1. Firebase signOut
+    try {
+      await firebaseSignOut();
+    } catch (fbErr) {
+      console.warn('Firebase signOut error:', fbErr);
     }
 
     // 2. Clear query client cache if present
@@ -32,6 +31,7 @@ export const performSafeLogout = async () => {
     try {
       localStorage.removeItem('school_token');
       localStorage.removeItem('school_user');
+      localStorage.removeItem('firebase_custom_token');
       sessionStorage.clear();
     } catch (e) {
       console.warn('Storage cleanup error:', e);
@@ -95,12 +95,12 @@ export const AuthProvider = ({ children }) => {
         localStorage.setItem('school_token', res.data.token);
         localStorage.setItem('school_user', JSON.stringify(res.data.user));
 
-        // Optional Firebase token refresh if available
-        if (typeof window !== 'undefined' && window.firebase?.auth?.()?.currentUser?.getIdToken) {
+        if (res.data.firebaseToken) {
+          localStorage.setItem('firebase_custom_token', res.data.firebaseToken);
           try {
-            await window.firebase.auth().currentUser.getIdToken(true);
-          } catch (tokErr) {
-            console.warn('Firebase token refresh note:', tokErr);
+            await authenticateWithFirebaseToken(res.data.firebaseToken);
+          } catch (fbAuthErr) {
+            console.warn('Firebase custom token signin note:', fbAuthErr);
           }
         }
 

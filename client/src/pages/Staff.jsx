@@ -145,29 +145,77 @@ export default function Staff() {
         </div>
 
         {/* Staff Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {staff.map(member => {
-            const designation = getLocalizedText(member, 'designation', i18n.language) || member.designation;
-            const qualification = getLocalizedText(member, 'qualification', i18n.language) || member.qualification;
-            return (
-              <div key={member.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm hover:shadow-md transition text-center space-y-3">
-                <img
-                  src={member.photo || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=200'}
-                  alt={member.full_name}
-                  className="w-24 h-24 rounded-full mx-auto object-cover border-4 border-amber-400 shadow-md"
-                />
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-base">{member.full_name}</h3>
-                  <p className="text-xs text-amber-600 dark:text-amber-400 font-semibold">{designation}</p>
-                  <p className="text-[11px] text-slate-500 font-medium">{qualification}</p>
-                </div>
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex justify-center gap-4 text-xs text-slate-600 dark:text-slate-400">
-                  <span className="flex items-center gap-1"><GraduationCap className="w-3.5 h-3.5 text-blue-500" /> {member.department}</span>
-                </div>
+        {loading ? (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {[1, 2, 3].map(i => (
+              <div key={i} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-3 animate-pulse">
+                <div className="w-24 h-24 rounded-full mx-auto bg-slate-200 dark:bg-slate-800"></div>
+                <div className="h-4 bg-slate-200 dark:bg-slate-800 rounded w-1/2 mx-auto"></div>
+                <div className="h-3 bg-slate-200 dark:bg-slate-800 rounded w-1/3 mx-auto"></div>
               </div>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        ) : staff.length === 0 ? (
+          <div className="text-center py-12 bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-800 rounded-3xl p-8 space-y-2">
+            <GraduationCap className="w-12 h-12 text-slate-400 mx-auto" />
+            <h4 className="font-bold text-slate-700 dark:text-slate-300 text-base">
+              {t('staff.noStaff', 'No faculty records listed currently')}
+            </h4>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              {t('staff.noStaffDesc', 'Faculty members registered by the school administration will appear here.')}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {staff.map(member => {
+              const designation = getLocalizedText(member, 'designation', i18n.language) || member.designation;
+              const education = getLocalizedText(member, 'education', i18n.language) || member.education || getLocalizedText(member, 'qualification', i18n.language) || member.qualification;
+              const experience = getLocalizedText(member, 'experience', i18n.language) || member.experience;
+
+              return (
+                <div key={member.id} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm hover:shadow-md transition text-center space-y-3 flex flex-col justify-between group">
+                  <div className="space-y-3">
+                    <div className="relative w-28 h-28 mx-auto">
+                      <img
+                        src={member.photo || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&q=80&w=200'}
+                        alt={member.full_name}
+                        className="w-28 h-28 rounded-full object-cover border-4 border-amber-400 shadow-md group-hover:scale-105 transition"
+                      />
+                      {member.section_id && (
+                        <span className="absolute bottom-0 right-0 text-[10px] bg-slate-900 text-amber-400 px-2 py-0.5 rounded-full font-bold border border-amber-400/50 shadow">
+                          {member.section_id === 'primary' ? 'Primary' : member.section_id === 'secondary' ? 'Secondary' : 'High School'}
+                        </span>
+                      )}
+                    </div>
+
+                    <div>
+                      <h3 className="font-bold text-slate-900 dark:text-white text-base">{member.full_name}</h3>
+                      <p className="text-xs text-amber-600 dark:text-amber-400 font-semibold">{designation}</p>
+                      {education && (
+                        <p className="text-[11px] text-slate-500 font-medium flex items-center justify-center gap-1 mt-1">
+                          <GraduationCap className="w-3.5 h-3.5 text-blue-500 inline" />
+                          <span>{education}</span>
+                        </p>
+                      )}
+                      {experience && (
+                        <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">
+                          ⭐ {experience}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-center gap-3 text-xs text-slate-500">
+                    <span className="flex items-center gap-1 font-medium">
+                      <Briefcase className="w-3.5 h-3.5 text-amber-500" />
+                      {member.department || 'Teaching Faculty'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
       </div>
     </div>

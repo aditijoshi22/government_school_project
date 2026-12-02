@@ -86,9 +86,9 @@ export default function About() {
 
           <div className="lg:col-span-5">
             <img
-              src="https://images.unsplash.com/photo-1541829070764-84a7d30dd3f3?auto=format&fit=crop&q=80&w=800"
+              src="/assets/school-campus-gate.jpg"
               alt={t('about.schoolBuildingAlt', 'School Building Campus')}
-              className="rounded-3xl shadow-xl border-4 border-slate-200 dark:border-slate-800 object-cover w-full h-80"
+              className="rounded-3xl shadow-xl border-4 border-slate-200 dark:border-slate-800 w-full h-auto object-cover"
             />
           </div>
         </div>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import axios from 'axios';
@@ -6,6 +6,8 @@ import schoolConfig from '@shared/school.config';
 import { SECTIONS_CONFIG, getSectionSchoolName, getSectionDescription, getSectionClasses } from '@shared/sections.config';
 import { Sparkles, BookOpen, GraduationCap, Award, Calendar, ArrowRight, Bell, Users, CheckCircle, MapPin, ChevronRight, FileText } from 'lucide-react';
 import { getLocalizedText, formatLocalizedDate } from '../utils/bilingual';
+import { useRealtimeNotices } from '../hooks/useRealtimeNotices';
+import { getNoticeCategoryMeta } from '../utils/noticeCategories';
 
 export default function Home() {
   const { t, i18n } = useTranslation();
@@ -15,8 +17,8 @@ export default function Home() {
 
   const currentLang = i18n.language?.startsWith('mr') ? 'mr' : i18n.language?.startsWith('hi') ? 'hi' : 'en';
 
-  useEffect(() => {
-    setLoading(true);
+  const fetchHomeData = useCallback((silent = false) => {
+    if (!silent) setLoading(true);
     axios.get(`/api/public/home?lang=${currentLang}`)
       .then(res => {
         if (res.data.success) {
@@ -28,8 +30,18 @@ export default function Home() {
         console.error('Failed to load home data:', err);
         setNoticeError(true);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }, [currentLang]);
+
+  useEffect(() => {
+    fetchHomeData(false);
+  }, [fetchHomeData]);
+
+  const { isLive } = useRealtimeNotices(() => {
+    fetchHomeData(true);
+  });
 
   const getSectionIcon = (iconName) => {
     switch (iconName) {
@@ -115,7 +127,10 @@ export default function Home() {
                 <Bell className="w-5 h-5 animate-bounce" />
                 <span>{t('home.tickerNotice', 'Latest Notices')}</span>
               </div>
-              <span className="text-[10px] bg-rose-500 text-white font-bold px-2 py-0.5 rounded-full">{t('common.badgeLive', 'LIVE')}</span>
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center gap-1 ${isLive ? 'bg-rose-500 text-white' : 'bg-amber-500 text-slate-950'}`}>
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping"></span>
+                {t('common.badgeLive', 'LIVE')}
+              </span>
             </div>
             
             <div className="space-y-3 max-h-64 overflow-y-auto pr-1">
@@ -132,20 +147,30 @@ export default function Home() {
                   {t('dashboard.noNotices', 'No notices available.')}
                 </div>
               ) : (
-                homeData.notices.map((notice) => (
-                  <div key={notice.id} className="bg-slate-950/60 p-3 rounded-xl border border-slate-800 text-xs space-y-1 hover:border-amber-400/50 transition">
-                    <div className="flex items-center justify-between text-[10px] text-slate-400">
-                      <span className="text-amber-400 font-semibold uppercase">{notice.category}</span>
-                      <span>{formatLocalizedDate(notice.created_at, currentLang)}</span>
+                homeData.notices.map((notice) => {
+                  const catMeta = getNoticeCategoryMeta(notice.category, currentLang);
+                  return (
+                    <div key={notice.id} className="bg-slate-950/60 p-3 rounded-xl border border-slate-800 text-xs space-y-1 hover:border-amber-400/50 transition">
+                      <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400">
+                        <div className="flex items-center gap-1.5">
+                          {notice.is_important === 1 && (
+                            <span className="bg-rose-500 text-white font-bold px-1.5 py-0.5 rounded text-[9px] uppercase">
+                              {t('common.badgeImportant', 'Important')}
+                            </span>
+                          )}
+                          <span className="text-amber-400 font-semibold uppercase">{catMeta.label}</span>
+                        </div>
+                        <span className="shrink-0">{formatLocalizedDate(notice.created_at, currentLang)}</span>
+                      </div>
+                      <h4 className="font-semibold text-white leading-snug">{getLocalizedText(notice, 'title', currentLang)}</h4>
+                      {notice.attachment_url && (
+                        <a href={notice.attachment_url} target="_blank" rel="noreferrer" className="inline-block text-[10px] text-amber-300 underline pt-1">
+                          {t('common.downloadPdf', 'Download PDF')}
+                        </a>
+                      )}
                     </div>
-                    <h4 className="font-semibold text-white leading-snug">{getLocalizedText(notice, 'title', currentLang)}</h4>
-                    {notice.attachment_url && (
-                      <a href={notice.attachment_url} target="_blank" rel="noreferrer" className="inline-block text-[10px] text-amber-300 underline pt-1">
-                        {t('common.downloadPdf', 'Download PDF')}
-                      </a>
-                    )}
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 
@@ -333,24 +358,31 @@ export default function Home() {
           </div>
         </div>
 
-        {/* Top Achievers */}
+        {/* Board Exam Topper */}
         <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 shadow-sm">
           <div className="flex items-center justify-between mb-6">
             <h3 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <Award className="w-5 h-5 text-emerald-500" />
-              <span>{t('home.topAchievers', 'Academic Merit Achievers')}</span>
+              <Award className="w-5 h-5 text-amber-500" />
+              <span>{t('home.topAchievers', 'Board Exam Topper')}</span>
             </h3>
+            <span className="text-xs font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 px-3 py-1 rounded-full border border-amber-200 dark:border-amber-800/60">
+              SSC 10th
+            </span>
           </div>
           <div className="space-y-4">
             {homeData?.topAchievers?.map((achiever, idx) => (
-              <div key={idx} className="flex items-center gap-4 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-2xl border border-slate-100 dark:border-slate-800">
-                <img src={achiever.photo} alt={achiever.name} className="w-12 h-12 rounded-full object-cover border-2 border-emerald-500" />
-                <div className="flex-1">
-                  <h4 className="font-bold text-sm text-slate-900 dark:text-white">{achiever.name}</h4>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{achiever.class}</p>
-                  <p className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{achiever.title}</p>
+              <div key={idx} className="flex items-center gap-4 bg-slate-50 dark:bg-slate-800/60 p-3.5 rounded-2xl border border-slate-100 dark:border-slate-800 hover:border-amber-400/50 transition group">
+                <img
+                  src={achiever.photo}
+                  alt={achiever.name}
+                  className="w-14 h-14 rounded-full object-cover object-top border-2 border-amber-400 shadow-md shrink-0 group-hover:scale-105 transition"
+                />
+                <div className="flex-1 min-w-0">
+                  <h4 className="font-bold text-sm text-slate-900 dark:text-white truncate">{achiever.name}</h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Class: {achiever.class}</p>
+                  <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">{achiever.title || 'Board Exam Topper'}</p>
                 </div>
-                <div className="bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-extrabold text-sm px-3 py-1 rounded-xl">
+                <div className="bg-amber-100 dark:bg-amber-950 text-amber-900 dark:text-amber-200 font-extrabold text-sm px-3.5 py-1.5 rounded-xl border border-amber-300 dark:border-amber-800 shrink-0 shadow-sm">
                   {achiever.score}
                 </div>
               </div>
